@@ -44,7 +44,7 @@ head(df)
 #          "fork_length", "fish_sex", "maturity", "age", "age_fin", "age_other")
 
 # restrict years from 2000 - 2025, years of interest
-df_21stC <- df[df$year >= 2000,] #4,352 obs
+df_21stC <- df_new[df_new$year >= 2000,] #4,352 obs
 
 ## filter out any capture method but gill netting
 df_gillnet <- df_21stC[df_21stC$capture_method_gear_type_code == "F02",] # 2,511 obs
@@ -152,6 +152,9 @@ site_sex_summary$total_n <- rowSums(site_sex_summary[,2:4])
 # read in MDR database
 df_old <- read.csv("223_224_fish_only_withZ.csv")
 
+# restrict to 224
+df_old <- df_old[df_old$LOCATION == "224",]
+
 # first correct date format following AJC code
 df_old <- df_old %>%
   mutate(
@@ -181,4 +184,68 @@ df_old <- df_old %>%
     Standardized_Date = as.Date(DATE_CATCH_ALL, format = "%m/%d/%Y"),
   )
 
-### START HERE, RENAME THE COLS AND SLICE
+### first rename cols to match new database
+col.names <- c("fish_observation_key", "fish_individual_key", "monitoring_location",
+               "year", "taxon_code", "weight","total_length", "fork_length", "fish_sex",
+               "age", "age_fin", "dead", "general_comment", "catch_date")
+
+colnames(df_old)[c(1,2,4:5, 11:19, 22)] <- col.names
+
+head(df_old)
+
+# slice out years of interest (2014-2017)
+df_old.YOI <- df_old[df_old$year > 2014 & df_old$year <= 2017,]
+df_new.YOI <- df_new[df_new$year > 2014 & df_new$year <= 2017,]
+
+# merge two dataframes on fish_key col
+df_YOI <- df_new.YOI %>%
+  semi_join(df_old.YOI, by = "fish_observation_key") # removes additional cols in new
+
+# need to remove the years fully from new db
+yoi_exclude <- c(2014, 2015, 2016, 2017) 
+df_new2 <- df_new |> filter_out(year %in% yoi_exclude) # 
+
+# narrow new db down to only cols that exist in old
+df_new3 <- df_new2 |> select(any_of(col.names))
+
+#### START HERE sort old/clean col order to match new col order before binding rows (will prevent col duplication by binding) #####
+df_new4 <- df_new3 |> 
+  relocate(capture_recapture, .after = fish_tracked) |> 
+  relocate(Year, .after = LOCATION) |>
+  relocate(Standardized_Date, .after = last_col()) |> 
+  relocate(AGE_FIN, .before = AGE) |>
+  relocate(AGE_OTHER, .after = AGE)
+  select(-c(capture_recapture, Month, Day, SESN, DATE_CATCH, ))
+
+# need to fill all extra cols as NA when added back on
+df_merge <- df_new2 %>%
+  left_join(df_YOI, by = "fish_observation_key")
+
+
+
+## try separating comments col for entire (new) database, if this work, no other old db manipulations needed
+
+unique(df_merge$gene)
+all_names <- c("West net", "East net", "W net", "E net", "north end", "south end", "north net", "southend", 
+               "west net", "n. shore net", "n.shore net", "n.end", "main", "w net", "main site", "tree", 
+               "rock face", "n.shore", "south net", "tree site", "c.l.net", "c.l. net", "inferredwest net",
+               "c.l. main si", "c.l. main s", "c.l.main", "rock face ", "K's shore site", "n.shore(main)",
+               "n.end(main)", "mainsite", "south", "north", "middle south", "ne site", "rock site", "north end site",
+               "rockface site", "n.e.shore", "w.net", "sw shore", "NE site", "near tree site")
+
+# create new column to denote a division of east or west end of the lake
+# designations given by Sandy (via archived email) and cross-referencing with key black books and talking to LH^2
+# for later years, come from the "net" col in the database
+
+west_names <- c("West net", "W net", "south end", "southend", "west net", "w net", "inferredwest net",
+                "rock face ", "K's shore site", "south", "middle south", "rock site", "rockface site", 
+                "w.net", "sw shore","near tree site","tree","rock face", "south net", "tree site", "ne site", 
+                "West net;", "west net;", "West End GN", "West Side", "South Net", "East")
+
+east_names <- c("East net", "East Net", "E net", "north end", "north net",  
+                "n. shore net", "n.shore net", "n.end", "main", "main site",  
+                "n.shore", "c.l.net", "c.l. net", "CL Net", "East Side",
+                "c.l. main si", "c.l. main s", "c.l.main",  "n.shore(main)",
+                "n.end(main)", "mainsite", "north", "north end site", "West",
+                "n.e.shore", "NE site", "Outflow Net", "Northshore Net", "North Net")
+
