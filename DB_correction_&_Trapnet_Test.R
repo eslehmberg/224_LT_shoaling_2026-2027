@@ -184,7 +184,7 @@ df_old <- df_old %>%
     Standardized_Date = as.Date(DATE_CATCH_ALL, format = "%m/%d/%Y"),
   )
 
-### first rename cols to match new database
+## first rename cols to match new database
 col.names <- c("fish_observation_key", "fish_individual_key", "monitoring_location",
                "year", "taxon_code", "weight","total_length", "fork_length", "fish_sex",
                "age", "age_fin", "dead", "general_comment", "catch_date")
@@ -193,9 +193,20 @@ colnames(df_old)[c(1,2,4:5, 11:19, 22)] <- col.names
 
 head(df_old)
 
-# slice out years of interest (2014-2017)
-df_old.YOI <- df_old[df_old$year > 2014 & df_old$year <= 2017,]
-df_new.YOI <- df_new[df_new$year > 2014 & df_new$year <= 2017,]
+# remove all unmatched cols from old data 
+df_old2 <- df_old |> 
+  select(-c(capture_recapture, Month, Day, SESN, DATE_CATCH, DATE_CATCH_2, DATE_nchar, DATE_CATCH_ALL))
+
+head(df_old2)
+
+# narrow new db down to only cols that exist in old
+df_new2 <- df_new |> select(any_of(col.names))
+
+head(df_new2)
+
+#### slice out years of interest (2014-2017)
+df_old.YOI <- df_old2[df_old2$year > 2014 & df_old2$year <= 2017,]
+df_new.YOI <- df_new2[df_new2$year > 2014 & df_new2$year <= 2017,]
 
 # merge two dataframes on fish_key col
 df_YOI <- df_new.YOI %>%
@@ -203,29 +214,20 @@ df_YOI <- df_new.YOI %>%
 
 # need to remove the years fully from new db
 yoi_exclude <- c(2014, 2015, 2016, 2017) 
-df_new2 <- df_new |> filter_out(year %in% yoi_exclude) # 
+df_new3 <- df_new2 |> filter_out(year %in% yoi_exclude) # 
 
-# narrow new db down to only cols that exist in old
-df_new3 <- df_new2 |> select(any_of(col.names))
+# remerge with missing years
+df_merge <- rbind(df_new3, df_YOI)
 
-#### START HERE sort old/clean col order to match new col order before binding rows (will prevent col duplication by binding) #####
-df_new4 <- df_new3 |> 
-  relocate(capture_recapture, .after = fish_tracked) |> 
-  relocate(Year, .after = LOCATION) |>
-  relocate(Standardized_Date, .after = last_col()) |> 
-  relocate(AGE_FIN, .before = AGE) |>
-  relocate(AGE_OTHER, .after = AGE)
-  select(-c(capture_recapture, Month, Day, SESN, DATE_CATCH, ))
+#### try separating comments col for entire (new) database, if this work, no other old db manipulations needed
 
-# need to fill all extra cols as NA when added back on
-df_merge <- df_new2 %>%
-  left_join(df_YOI, by = "fish_observation_key")
+# split comment column by ";" to ensure that all notations caught
+df_merge <- df_merge %>%
+  separate(general_comment, into = paste0("Comment", 1:4), sep = ";", 
+           fill = "right", extra = "drop", remove = F)
 
-
-
-## try separating comments col for entire (new) database, if this work, no other old db manipulations needed
-
-unique(df_merge$gene)
+# check and make a vector for all possible designations
+unique(df_merge$general_comment)
 all_names <- c("West net", "East net", "W net", "E net", "north end", "south end", "north net", "southend", 
                "west net", "n. shore net", "n.shore net", "n.end", "main", "w net", "main site", "tree", 
                "rock face", "n.shore", "south net", "tree site", "c.l.net", "c.l. net", "inferredwest net",
